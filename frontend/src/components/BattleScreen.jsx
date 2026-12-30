@@ -63,6 +63,34 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
     class BattleArenaScene extends Phaser.Scene {
       constructor() {
         super('BattleArena')
+        this.lastCollision = 0
+      }
+
+      preload() {
+        if (c1.avatar) this.load.image('fighter-1-avatar', c1.avatar)
+        if (c2.avatar) this.load.image('fighter-2-avatar', c2.avatar)
+      }
+
+      createFighter(x, y, character, avatarKey) {
+        const fighter = this.add.container(x, y)
+        const body = this.add.circle(0, 0, R, Phaser.Display.Color.HexStringToColor(character.color || '#64748b').color)
+        body.setStrokeStyle(2.5, 0xffffff, 1)
+        fighter.add(body)
+
+        if (character.avatar && this.textures.exists(avatarKey)) {
+          const avatar = this.add.image(0, 0, avatarKey).setDisplaySize(R * 2, R * 2)
+          const maskShape = this.make.graphics({ x: -R, y: -R, add: false })
+          maskShape.fillStyle(0xffffff).fillCircle(R, R, R)
+          avatar.setMask(maskShape.createGeometryMask())
+          fighter.add(avatar)
+          fighter.avatarMask = maskShape
+        }
+
+        const rim = this.add.circle(0, 0, R + 2).setStrokeStyle(2, 0xffffff, 0.9).setFillStyle(0x000000, 0)
+        fighter.add(rim)
+        fighter.body = body
+        fighter.rim = rim
+        return fighter
       }
 
       create() {
@@ -70,10 +98,42 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         textureRef.current = texture
         canvasRef.current = texture.getSourceImage()
         this.add.image(0, 0, 'battle-frame').setOrigin(0)
+
+        this.fighter1 = this.createFighter(60, H / 2, c1, 'fighter-1-avatar')
+        this.fighter2 = this.createFighter(W - 60, H / 2, c2, 'fighter-2-avatar')
+        this.fighter1.setDepth(10)
+        this.fighter2.setDepth(10)
+        this.hitEffects = this.add.group()
+      }
+
+      syncFighter(fighter, x, y, hp, maxHp, color) {
+        if (!fighter) return
+        fighter.setPosition(x, y)
+        fighter.setVisible(hp > 0)
+        const pulse = 1 + Math.sin(this.time.now / 180) * 0.025
+        fighter.setScale(pulse)
+        fighter.rim.setStrokeStyle(2.5, Phaser.Display.Color.HexStringToColor(color || '#ffffff').color, 0.95)
+        if (fighter.avatarMask) fighter.avatarMask.setPosition(x - R, y - R)
       }
 
       update() {
         driverRef.current?.()
+        const st = stateRef.current
+        if (!st) return
+        this.syncFighter(this.fighter1, st.x1, st.y1, st.hp1, c1.stats.hp, c1.color)
+        this.syncFighter(this.fighter2, st.x2, st.y2, st.hp2, c2.stats.hp, c2.color)
+
+        const collision = st.hits?.[0]
+        if (collision && collision.t !== this.lastCollision) {
+          this.lastCollision = collision.t
+          const ring = this.add.circle(collision.x, collision.y, 12, 0xffc800, 0.35)
+            .setStrokeStyle(2, 0xf39c12, 1).setDepth(8)
+          this.tweens.add({
+            targets: ring, radius: 34, alpha: 0, duration: 420, ease: 'Cubic.Out',
+            onUpdate: () => ring.setScale(1 + this.tweens.getTweensOf(ring)[0]?.progress * 0.8 || 1),
+            onComplete: () => ring.destroy()
+          })
+        }
       }
     }
 
@@ -1614,25 +1674,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       drawDodgeBlur(st.dodgeBlurs, 1, st.x1, st.y1, st.dx1, st.dy1, c1)
       drawDodgeBlur(st.dodgeBlurs, 2, st.x2, st.y2, st.dx2, st.dy2, c2)
 
-      function drawBall(x, y, c, hp) {
-        if (hp <= 0) return
-        ctx.save()
-        ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2)
-        ctx.fillStyle = c.color; ctx.fill()
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke()
-        if (c.avatar) {
-          if (!imgCache.current[c.id]) {
-            const img = new Image(); img.src = c.avatar
-            imgCache.current[c.id] = img
-          }
-          const img = imgCache.current[c.id]
-          if (img.complete) { ctx.clip(); ctx.drawImage(img, x - R, y - R, R * 2, R * 2) }
-        }
-        ctx.restore()
-      }
-
-      drawBall(st.x2, st.y2, c2, st.hp2)
-      drawBall(st.x1, st.y1, c1, st.hp1)
+      // Fighter bodies and avatar textures are rendered by native Phaser Game Objects.
 
       // ── Status icons: hiển thị liên tục các debuff đang active phía trên đầu ──
       function drawStatusIcons(x, y, isC1) {
