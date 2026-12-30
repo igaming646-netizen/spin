@@ -57,7 +57,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
   }), [c2Raw, equipEff2])
 
   const canvasRef = useRef(null)
-  const phaserRef = useRef(null)
   const textureRef = useRef(null)
 
   useEffect(() => {
@@ -89,12 +88,10 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       render: { antialias: true, pixelArt: false },
       banner: false,
     })
-    phaserRef.current = game
 
     return () => {
       canvasRef.current = null
       textureRef.current = null
-      phaserRef.current = null
       game.destroy(true)
     }
   }, [])
