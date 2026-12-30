@@ -5,6 +5,9 @@ import { api } from '../utils/api'
 import styles from './BattleScreen.module.css'
 
 const W = 900, H = 380, R = 26
+const colorOfFighter = value => {
+  try { return Phaser.Display.Color.HexStringToColor(value || '#64748b').color } catch { return 0x64748b }
+}
 
 // Tổng hợp mọi hiệu ứng trang bị của 1 nhân vật thành object phẳng để dùng xuyên suốt trận đấu.
 // statBonus/statBonusPercent áp trực tiếp vào effectiveStats; các field khác (armorPierce, thorns...) cộng dồn riêng.
@@ -99,16 +102,39 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         bg.lineStyle(1, 0x34495e, 0.8)
         bg.lineBetween(W / 2, 0, W / 2, H)
 
+        // Soft additive glow beneath each fighter gives the arena more depth.
+        this.fighterGlows = [
+          this.add.circle(60, H / 2, R + 13, colorOfFighter(c1.color), 0.16).setBlendMode(Phaser.BlendModes.ADD).setDepth(7),
+          this.add.circle(W - 60, H / 2, R + 13, colorOfFighter(c2.color), 0.16).setBlendMode(Phaser.BlendModes.ADD).setDepth(7),
+        ]
         this.fighter1 = this.createFighter(60, H / 2, c1, 'fighter-1-avatar')
         this.fighter2 = this.createFighter(W - 60, H / 2, c2, 'fighter-2-avatar')
         this.fighter1.setDepth(10)
         this.fighter2.setDepth(10)
         this.effectLayer = this.add.graphics().setDepth(8)
         this.overlayLayer = this.add.graphics().setDepth(12)
+
+        // Small generated texture lets Phaser render real additive particles without external assets.
+        const particleTexture = this.make.graphics({ x: 0, y: 0, add: false })
+        particleTexture.fillStyle(0xffffff, 1).fillCircle(8, 8, 7)
+        particleTexture.generateTexture('battle-particle', 16, 16)
+        particleTexture.destroy()
+        this.impactParticles = this.add.particles(0, 0, 'battle-particle', {
+          emitting: false,
+          lifespan: { min: 220, max: 520 },
+          speed: { min: 65, max: 230 },
+          angle: { min: 0, max: 360 },
+          scale: { start: 0.8, end: 0 },
+          alpha: { start: 0.9, end: 0 },
+          gravityY: 110,
+          rotate: { min: 0, max: 360 },
+          blendMode: Phaser.BlendModes.ADD,
+        }).setDepth(11)
+        this.lastImpactAt = 0
         this.statusLabels = [this.add.text(0, 0, '', { fontFamily: 'Arial', fontSize: '11px', color: '#ffffff', stroke: '#0d1117', strokeThickness: 3 }).setOrigin(0.5).setDepth(13), this.add.text(0, 0, '', { fontFamily: 'Arial', fontSize: '11px', color: '#ffffff', stroke: '#0d1117', strokeThickness: 3 }).setOrigin(0.5).setDepth(13)]
       }
 
-      syncFighter(fighter, x, y, hp, maxHp, color) {
+      syncFighter(fighter, x, y, hp, maxHp, color, index) {
         if (!fighter) return
         fighter.setPosition(x, y)
         fighter.setVisible(hp > 0)
@@ -116,6 +142,12 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         fighter.setScale(pulse)
         fighter.rim.setStrokeStyle(2.5, Phaser.Display.Color.HexStringToColor(color || '#ffffff').color, 0.95)
         if (fighter.avatarMask) fighter.avatarMask.setPosition(x - R, y - R)
+        const glow = this.fighterGlows?.[index]
+        if (glow) {
+          glow.setPosition(x, y).setVisible(hp > 0)
+          glow.setScale(0.9 + Math.sin(this.time.now / 240 + index) * 0.12)
+          glow.setAlpha(0.12 + Math.sin(this.time.now / 190 + index) * 0.045)
+        }
       }
 
       renderNativeEffects(st, now) {
@@ -265,12 +297,36 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         driverRef.current?.()
         const st = stateRef.current
         if (!st) return
-        this.syncFighter(this.fighter1, st.x1, st.y1, st.hp1, c1.stats.hp, c1.color)
-        this.syncFighter(this.fighter2, st.x2, st.y2, st.hp2, c2.stats.hp, c2.color)
+        this.syncFighter(this.fighter1, st.x1, st.y1, st.hp1, c1.stats.hp, c1.color, 0)
+        this.syncFighter(this.fighter2, st.x2, st.y2, st.hp2, c2.stats.hp, c2.color, 1)
         const latestHit = (st.hits || []).reduce((latest, hit) => Math.max(latest, hit.t || 0), 0)
         if (latestHit > (this.lastImpactAt || 0)) {
           this.lastImpactAt = latestHit
-          this.cameras.main.shake(90, 0.0025)
+          const hit = st.hits.find(item => item.t === latestHit)
+          if (hit) {
+            this.impactParticles?.explode(22, hit.x, hit.y)
+            const shockwave = this.add.circle(hit.x, hit.y, 18, 0xffffff, 0)
+              .setStrokeStyle(3, 0xffd166, 0.95).setDepth(9)
+            this.tweens.add({
+              targets: shockwave,
+              scale: 2.9,
+              alpha: 0,
+              duration: 330,
+              ease: 'Cubic.Out',
+              onComplete: () => shockwave.destroy(),
+            })
+            const innerWave = this.add.circle(hit.x, hit.y, 12, 0xffffff, 0)
+              .setStrokeStyle(2, 0xffffff, 0.8).setDepth(9)
+            this.tweens.add({
+              targets: innerWave,
+              scale: 2.1,
+              alpha: 0,
+              duration: 210,
+              ease: 'Quad.Out',
+              onComplete: () => innerWave.destroy(),
+            })
+          }
+          this.cameras.main.shake(110, 0.003)
         }
         this.renderNativeEffects(st, Date.now())
       }
