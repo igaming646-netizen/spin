@@ -63,7 +63,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
     class BattleArenaScene extends Phaser.Scene {
       constructor() {
         super('BattleArena')
-        this.lastCollision = 0
       }
 
       preload() {
@@ -211,7 +210,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
   }, [])
   const stateRef = useRef(null)
   const driverRef = useRef(null)
-  const imgCache = useRef({})
   const [hp1, setHp1] = useState(c1.stats.hp)
   const [hp2, setHp2] = useState(c2.stats.hp)
   const [logs, setLogs] = useState(['⚔️ Trận chiến bắt đầu!'])
