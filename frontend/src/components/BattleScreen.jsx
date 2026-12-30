@@ -56,8 +56,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
     skills: [...(c2Raw.skills || []), ...(c2Raw.grantedSkills || [])],
   }), [c2Raw, equipEff2])
 
-  const canvasRef = useRef(null)
-  const textureRef = useRef(null)
 
   useEffect(() => {
     class BattleArenaScene extends Phaser.Scene {
@@ -93,16 +91,21 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       }
 
       create() {
-        const texture = this.textures.createCanvas('battle-frame', W, H)
-        textureRef.current = texture
-        canvasRef.current = texture.getSourceImage()
-        this.add.image(0, 0, 'battle-frame').setOrigin(0)
+        const bg = this.add.graphics().setDepth(0)
+        bg.fillStyle(0x0d1117, 1).fillRect(0, 0, W, H)
+        bg.lineStyle(1, 0x1e2a3a, 0.8)
+        for (let x = 30; x < W; x += 30) bg.lineBetween(x, 0, x, H)
+        for (let y = 20; y < H; y += 30) bg.lineBetween(0, y, W, y)
+        bg.lineStyle(1, 0x34495e, 0.8)
+        bg.lineBetween(W / 2, 0, W / 2, H)
 
         this.fighter1 = this.createFighter(60, H / 2, c1, 'fighter-1-avatar')
         this.fighter2 = this.createFighter(W - 60, H / 2, c2, 'fighter-2-avatar')
         this.fighter1.setDepth(10)
         this.fighter2.setDepth(10)
         this.effectLayer = this.add.graphics().setDepth(8)
+        this.overlayLayer = this.add.graphics().setDepth(12)
+        this.statusLabels = [this.add.text(0, 0, '', { fontFamily: 'Arial', fontSize: '11px', color: '#ffffff', stroke: '#0d1117', strokeThickness: 3 }).setOrigin(0.5).setDepth(13), this.add.text(0, 0, '', { fontFamily: 'Arial', fontSize: '11px', color: '#ffffff', stroke: '#0d1117', strokeThickness: 3 }).setOrigin(0.5).setDepth(13)]
       }
 
       syncFighter(fighter, x, y, hp, maxHp, color) {
@@ -117,69 +120,147 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
 
       renderNativeEffects(st, now) {
         const g = this.effectLayer
+        const o = this.overlayLayer
         g.clear()
+        o.clear()
+        const age = (item) => now - item.t
+        const ring = (layer, x, y, radius, color, alpha, width = 2) => {
+          if (alpha <= 0 || radius <= 0) return
+          layer.lineStyle(width, color, Math.min(1, alpha)).strokeCircle(x, y, radius)
+        }
+        const dot = (layer, x, y, radius, color, alpha = 1) => {
+          if (alpha <= 0 || radius <= 0) return
+          layer.fillStyle(color, Math.min(1, alpha)).fillCircle(x, y, radius)
+        }
+        const line = (layer, x1, y1, x2, y2, color, alpha = 1, width = 2) => {
+          layer.lineStyle(width, color, Math.min(1, alpha)).lineBetween(x1, y1, x2, y2)
+        }
+        const colorOf = (value, fallback = 0xffffff) => {
+          try { return Phaser.Display.Color.HexStringToColor(value || '#ffffff').color } catch { return fallback }
+        }
 
-        st.hits = (st.hits || []).filter(h => now - h.t < 500)
-        st.hits.forEach(h => {
-          const alpha = 1 - (now - h.t) / 500
-          g.fillStyle(0xffc800, alpha * 0.25).fillCircle(h.x, h.y, 28)
-          g.lineStyle(2, 0xf39c12, alpha).strokeCircle(h.x, h.y, 28)
-        })
-
-        st.magicHits = (st.magicHits || []).filter(h => now - h.t < 700)
+        st.hits = (st.hits || []).filter(h => age(h) < 500)
+        st.hits.forEach(h => { const a = 1 - age(h) / 500; dot(g, h.x, h.y, 28, 0xffc800, a * .25); ring(g, h.x, h.y, 28, 0xf39c12, a) })
+        st.magicHits = (st.magicHits || []).filter(h => age(h) < 700)
         st.magicHits.forEach(h => {
-          const progress = (now - h.t) / 700
-          const alpha = 1 - progress
-          g.lineStyle(3, 0xbe78ff, alpha * 0.8).strokeCircle(h.x, h.y, 20 + progress * 30)
-          g.fillStyle(0x9b59b6, alpha * 0.35).fillCircle(h.x, h.y, 34)
-          g.lineStyle(2, 0xc896ff, alpha).strokeCircle(h.x, h.y, 34)
-          for (let i = 0; i < 6; i++) {
-            const angle = (i / 6) * Math.PI * 2 + progress * 2
-            g.fillStyle(0xdcb4ff, alpha).fillCircle(
-              h.x + Math.cos(angle) * (14 + progress * 22),
-              h.y + Math.sin(angle) * (14 + progress * 22),
-              Math.max(0.5, 3 * (1 - progress))
-            )
-          }
+          const p = age(h) / 700, a = 1 - p
+          ring(g, h.x, h.y, 20 + p * 30, 0xbe78ff, a * .8, 3); dot(g, h.x, h.y, 34, 0x9b59b6, a * .2); ring(g, h.x, h.y, 34, 0xc896ff, a)
+          for (let i = 0; i < 6; i++) { const ang = i / 6 * Math.PI * 2 + p * 2; dot(g, h.x + Math.cos(ang) * (14 + p * 22), h.y + Math.sin(ang) * (14 + p * 22), Math.max(.5, 3 * (1-p)), 0xdcb4ff, a) }
         })
-
-        const arrowFlight = 280
-        st.arrowHits = (st.arrowHits || []).filter(h => now - h.t < arrowFlight && now >= h.t)
+        st.arrowHits = (st.arrowHits || []).filter(h => age(h) < 280 && age(h) >= 0)
         st.arrowHits.forEach(h => {
-          const progress = (now - h.t) / arrowFlight
-          const x = h.fromX + (h.toX - h.fromX) * progress
-          const y = h.fromY + (h.toY - h.fromY) * progress
-          const angle = Math.atan2(h.toY - h.fromY, h.toX - h.fromX)
-          const color = h.isCrit ? 0xffd700 : Phaser.Display.Color.HexStringToColor(h.color || '#ffffff').color
-          const length = 10
-          const tipX = x + Math.cos(angle) * 8
-          const tipY = y + Math.sin(angle) * 8
-          g.lineStyle(h.isCrit ? 3.5 : 2.5, color, 1)
-          g.lineBetween(x - Math.cos(angle) * length, y - Math.sin(angle) * length, tipX, tipY)
-          g.lineBetween(tipX, tipY, tipX - Math.cos(angle - 0.55) * 6, tipY - Math.sin(angle - 0.55) * 6)
-          g.lineBetween(tipX, tipY, tipX - Math.cos(angle + 0.55) * 6, tipY - Math.sin(angle + 0.55) * 6)
+          const p = age(h) / 280, x = h.fromX + (h.toX - h.fromX) * p, y = h.fromY + (h.toY - h.fromY) * p
+          const a = Math.atan2(h.toY - h.fromY, h.toX - h.fromX), c = h.isCrit ? 0xffd700 : colorOf(h.color)
+          const tx = x + Math.cos(a) * 8, ty = y + Math.sin(a) * 8
+          line(g, x - Math.cos(a)*10, y - Math.sin(a)*10, tx, ty, c, 1, h.isCrit ? 3.5 : 2.5)
+          line(g, tx, ty, tx - Math.cos(a-.55)*6, ty - Math.sin(a-.55)*6, c)
+          line(g, tx, ty, tx - Math.cos(a+.55)*6, ty - Math.sin(a+.55)*6, c)
         })
-
-        st.critHits = (st.critHits || []).filter(h => now - h.t < 450)
+        st.critHits = (st.critHits || []).filter(h => age(h) < 450)
         st.critHits.forEach(h => {
-          const progress = now - h.t
-          const alpha = 1 - progress / 450
-          const scale = h.big ? 1.6 : 1
-          const rays = h.big ? 8 : 5
-          g.lineStyle(h.big ? 3 : 2, 0xffd700, alpha)
-          for (let i = 0; i < rays; i++) {
-            const angle = (i / rays) * Math.PI * 2
-            const inner = 6 * scale
-            const outer = (18 + progress / 8) * scale
-            g.lineBetween(
-              h.x + Math.cos(angle) * inner, h.y + Math.sin(angle) * inner,
-              h.x + Math.cos(angle) * outer, h.y + Math.sin(angle) * outer
-            )
-          }
-          g.lineStyle(2, 0xffd700, alpha * 0.9).strokeCircle(h.x, h.y, (10 + progress / 20) * scale)
+          const p = age(h), a = 1 - p/450, scale = h.big ? 1.6 : 1, rays = h.big ? 8 : 5
+          for (let i=0;i<rays;i++) { const ang=i/rays*Math.PI*2; line(g,h.x+Math.cos(ang)*6*scale,h.y+Math.sin(ang)*6*scale,h.x+Math.cos(ang)*(18+p/8)*scale,h.y+Math.sin(ang)*(18+p/8)*scale,0xffd700,a,h.big?3:2) }
+          ring(g,h.x,h.y,(10+p/20)*scale,0xffd700,a)
         })
-      }
 
+        st.healGlows = (st.healGlows || []).filter(h => age(h) < 700)
+        st.healGlows.forEach(h => {
+          const a=1-age(h)/700, p=age(h)/700, x=h.id===1?st.x1:st.x2, y=h.id===1?st.y1:st.y2
+          ring(g,x,y,R+4+p*14,0x2ecc71,a,3); dot(g,x,y,R+2,0x2ecc71,a*.18)
+          for(let i=0;i<4;i++) dot(g,x+Math.cos(i*Math.PI/2)*R*.7,y-p*20+Math.sin(i*Math.PI/2)*4,2.5*(1-p),0x78ffaa,a)
+        })
+        const berserker = (cls,x,y,hp,max) => {
+          if(cls?.id!=='berserker'||hp<=0||hp/max>=.95)return
+          const intensity=Math.min(9,Math.floor((95-hp/max*100)/10)+1)/9, flick=.75+Math.sin(now/250)*.25
+          ring(g,x,y,R+3+intensity*5,0xc0392b,intensity*flick*.9,2+intensity*3)
+          dot(g,x,y,R+1,0xdc281e,intensity*flick*.18)
+          if(intensity>.5) ring(g,x,y,R+8+intensity*6*(.6+Math.sin(now/425)*.4),0xff5a32,(intensity-.5)*.5,1.5)
+          for(let i=0;i<Math.round(intensity*5);i++){const seed=i*137.5,p=(now/600+seed)%1,ang=seed*Math.PI/180;dot(g,x+Math.cos(ang)*(R+4),y+Math.sin(ang)*(R+4)-p*22,1.8*(1-p*.5),0xff8c3c,(1-p)*intensity)}
+        }
+        berserker(cls1,st.x1,st.y1,st.hp1,c1.stats.hp)
+        berserker(cls2,st.x2,st.y2,st.hp2,c2.stats.hp)
+
+        const dashTrail = (d, color) => {
+          if(!d)return
+          const p=Math.min(1,age({t:d.startT})/DASH_DURATION); if(p<=0)return
+          const x=d.fromX+(d.toX-d.fromX)*p,y=d.fromY+(d.toY-d.fromY)*p,a=Math.atan2(d.toY-d.fromY,d.toX-d.fromX),c=colorOf(color)
+          for(let i=0;i<8;i++){const t=i/8;dot(g,d.fromX+(x-d.fromX)*t,d.fromY+(y-d.fromY)*t,R*(.35+t*.45),c,(1-t)*.45*p)}
+          for(let i=-1;i<=1;i++){const px=Math.cos(a+Math.PI/2)*i*10,py=Math.sin(a+Math.PI/2)*i*10;line(g,x-Math.cos(a)*30*p+px,y-Math.sin(a)*30*p+py,x+px,y+py,c,(1-Math.abs(i)*.4)*.6*p,2)}
+          if(p>.85)dot(g,x,y,R*.6*(p-.85)/.15,0xffffff,(1-(p-.85)/.15)*.5)
+        }
+        dashTrail(st.dash1,c1.color); dashTrail(st.dash2,c2.color)
+
+        st.skillFx = (st.skillFx || []).filter(fx => now-fx.t < ({fireball:750,toxic:1000,freeze:850,blind:600,explosive:750,cleanse:700,blessing:800,fury:600,rage:700,devastating:1100,revive:1000}[fx.type]||500))
+        st.skillFx.forEach(fx => {
+          const life={fireball:750,toxic:1000,freeze:850,blind:600,explosive:750,cleanse:700,blessing:800,fury:600,rage:700,devastating:1100,revive:1000}[fx.type]||500
+          const p=age(fx)/life,a=1-p,x=fx.x,y=fx.y
+          if(fx.type==='fireball'){
+            const t= Math.min(1,p*1.5), bx=fx.fromX+(fx.toX-fx.fromX)*t,by=fx.fromY+(fx.toY-fx.fromY)*t
+            if(t<1){for(let i=1;i<=4;i++){const q=Math.max(0,t-i*.05);dot(g,fx.fromX+(fx.toX-fx.fromX)*q,fx.fromY+(fx.toY-fx.fromY)*q,9-i*1.4,0xff8c1e,(1-i*.22)*a)}dot(g,bx,by,12*(.85+Math.sin(now/35)*.15),0xffc850,a);ring(g,bx,by,19,0xff9632,a*.7,2.5)}
+            else {ring(g,fx.toX,fx.toY,8+(1-Math.pow(1-Math.min(1,(p-.67)/.33),2))*34,0xffb43c,a,3);(fx.particles||[]).forEach(pt=>{const tSec=age(fx)/1000,d=(pt.speed/2.5)*(1-Math.exp(-2.5*tSec));dot(g,fx.toX+Math.cos(pt.angle)*d,fx.toY+Math.sin(pt.angle)*d+35*tSec*tSec,pt.size,0xffaa28,Math.max(0,1-(p-.67)/.33*1.4))})}
+          } else if(fx.type==='toxic'){
+            for(let i=0;i<6;i++){const q=(p*1.8+i*.16)%1, bx=x+Math.sin(i*2.3+now/220)*(10+i*2),by=y-q*34;dot(g,bx,by,(3+i%3)*(1-q*.5),0x2ecc71,(1-q)*a*.85);ring(g,bx,by,(3+i%3)*(1-q*.5)+1.5,0x78ffaa,(1-q)*a*.5,1)}
+            dot(g,x,y+R*.6,(R+8)*(.85+Math.sin(now/180)*.15),0x27ae60,a*.08);ring(g,x,y,R+5,0x27ae60,a*.55)
+          } else if(fx.type==='freeze'){
+            ring(g,x,y,R+8-Math.min(1,p/.2)*4,0x78c8ff,a,3)
+            for(let i=0;i<6;i++){const ang=i/6*Math.PI*2,q=Math.min(1,(p-i*.02)/.3);if(q>0){const d=(R+4)*q,ix=x+Math.cos(ang)*d,iy=y+Math.sin(ang)*d;line(g,ix-Math.sin(ang)*4,iy+Math.cos(ang)*4,ix,iy-11*q,0xaae1ff,a,3);line(g,ix,iy-11*q,ix+Math.sin(ang)*4,iy+Math.cos(ang)*4,0xffffff,a,1)}}
+            ;(fx.particles||[]).forEach((pt,i)=>{const t=age(fx)/1000;dot(g,x+Math.cos(pt.angle+t*.5)*(R+10),y+Math.sin(pt.angle+t*.5)*(R+10)+Math.sin(t*2+i)*5,pt.size,0xdcf5ff,a*.8)})
+          } else if(fx.type==='blind'){
+            if(p<.12)dot(g,x,y,R+15,0xffffff,(1-p/.12)*.5)
+            for(let i=0;i<4;i++){const ang=i/4*Math.PI*2+p*3+now/500,d=R+6+p*22;dot(g,x+Math.cos(ang)*d+Math.sin(now/200+i)*4,y+Math.sin(ang)*d,6-p*3,0xbdc3c7,a*.65)}
+            dot(g,x,y,R+3+p*16,0x95a5a6,a*.12)
+          } else if(fx.type==='explosive'||fx.type==='devastating'||fx.type==='revive'){
+            const isFire=fx.type==='explosive',isVoid=fx.type==='devastating',base=isFire?0xff8c3c:isVoid?0x9b59b6:0xf1c40f
+            if(fx.type==='revive'&&p<.2)dot(g,x,y,R+20,0xfff5c8,(1-p/.2)*.7)
+            const max=[isFire?55:isVoid?70:40,isFire?42:isVoid?50:25,isFire?32:isVoid?34:0]
+            max.forEach((r,i)=>{if(!r)return;const delay=i*.1,q=Math.max(0,Math.min(1,(p-delay)/(1-delay)));if(q>0)ring(g,x,y,R+q*r,base,(1-q)*a,4-i)})
+            const t=age(fx)/1000,drag=isFire?2.2:isVoid?1.6:1.4
+            ;(fx.particles||[]).forEach(pt=>{const d=(pt.speed/drag)*(1-Math.exp(-drag*t)),px=x+Math.cos(pt.angle)*d,py=y+Math.sin(pt.angle)*d+(isFire?45*t*t:0);dot(g,px,py,pt.size*(1-p*.4),base,Math.max(0,1-p*1.2))})
+          } else if(fx.type==='cleanse'){
+            ring(g,x,y,R+2+p*30,0x1abc9c,a,2.5);ring(g,x,y,R+2+Math.max(0,p-.2)*30,0x96ffe6,a*.6,1.5)
+            for(let i=0;i<6;i++){const ang=i/6*Math.PI*2+p*4,d=R*.5+p*24;dot(g,x+Math.cos(ang)*d,y+Math.sin(ang)*d-p*14,2.5*(1-p),0xc8fff0,a)}
+          } else if(fx.type==='blessing'){
+            for(let i=0;i<4;i++){const q=(p*1.3+i*.22)%1,d=q*q;line(g,x+(i-1.5)*10,y-R-26+32*d,x+(i-1.5)*10,y-R-14+32*d,0xfff0b4,Math.sin(q*Math.PI)*.9,2.2)}
+            ring(g,x,y,R+6+Math.sin(now/200)*2,0xf9e79f,a*.75);dot(g,x,y,R+3,0xfff5c8,a*.1)
+          } else if(fx.type==='fury'||fx.type==='rage'){
+            const pulse=fx.type==='fury'?.8+Math.sin(now/80)*.2:1+Math.sin(now/250)*.06,c=fx.type==='fury'?0xe74c3c:0xd35400
+            ring(g,x,y,(R+(fx.type==='fury'?3:4))*pulse,c,a,3)
+            if(fx.type==='rage')ring(g,x,y,(R+4)*pulse+5,0xe6781e,a*.35,1.5)
+            else for(let i=0;i<3;i++){const ang=i/3*Math.PI*2+now/150,d=R+6+Math.sin(now/60+i*2)*6;dot(g,x+Math.cos(ang)*d,y+Math.sin(ang)*d,2.2,0xff8c3c,a*.85)}
+          }
+        })
+
+        st.slashes = (st.slashes || []).filter(s => age(s) < 400)
+        st.slashes.forEach(s=>{const a=1-age(s)/400,len=R*2.2,ang=s.angle+Math.PI/4;for(let i=0;i<2;i++){const dx=i?Math.cos(ang+Math.PI/2):Math.cos(ang),dy=i?Math.sin(ang+Math.PI/2):Math.sin(ang);line(g,s.x-dx*len,s.y-dy*len,s.x+dx*len,s.y+dy*len,colorOf(s.color),a*.4,6);line(g,s.x-dx*len,s.y-dy*len,s.x+dx*len,s.y+dy*len,0xffffff,a,2.5)}})
+        st.dodgeBlurs = (st.dodgeBlurs || []).filter(b => age(b) < 350)
+        st.dodgeBlurs.forEach(b=>{const x=b.id===1?st.x1:st.x2,y=b.id===1?st.y1:st.y2,dx=b.id===1?st.dx1:st.dx2,dy=b.id===1?st.dy1:st.dy2,mag=Math.hypot(dx,dy)||1,a=1-age(b)/350;for(let i=1;i<=4;i++)dot(g,x-dx/mag*i*7,y-dy/mag*i*7,R*(1-i*.08),colorOf(b.id===1?c1.color:c2.color),a*(1-i/5)*.5)})
+
+        const statusText=(index,x,y,isC1)=>{
+          const dots=isC1?st.dots1:st.dots2, kinds=[]
+          if(dots.some(d=>d.type==='burn'||d.type==='rageBurn'))kinds.push('🔥')
+          if(dots.some(d=>d.type==='poison'))kinds.push('☠')
+          if(getBuffTotal(st,isC1,'frozen')>0)kinds.push('❄')
+          if((isC1?st.missCount1:st.missCount2)>0)kinds.push('◉̸')
+          const label=this.statusLabels[index];label.setText(kinds.join('  '));label.setPosition(x,y-R-25);label.setVisible(kinds.length>0)
+        }
+        statusText(0,st.x1,st.y1,true);statusText(1,st.x2,st.y2,false)
+
+        const shield=(x,y,hp,active)=>{
+          if(hp<=0||!active)return
+          const pulse=.85+Math.sin(now/280)*.15,rot=now/2000,pts=[]
+          dot(o,x,y,R+6,0xbdc3c7,.15*pulse)
+          for(let i=0;i<6;i++){const ang=i/6*Math.PI*2+rot,px=x+Math.cos(ang)*(R+6),py=y+Math.sin(ang)*(R+6);pts.push({x:px,y:py});line(o,px,py,x+Math.cos(ang+Math.PI/3)*(R+6),y+Math.sin(ang+Math.PI/3)*(R+6),0x7f8c8d,.9*pulse,2.5)}
+          ring(o,x,y,R+4,0xc8d2d3,.4*pulse,1)
+          const a=now/500%(Math.PI*2);o.lineStyle(2,0xffffff,.85).beginPath().arc(x,y,R+6,a,a+.8).strokePath()
+        }
+        shield(st.x1,st.y1,st.hp1,st.hasShield1);shield(st.x2,st.y2,st.hp2,st.hasShield2)
+        st.shieldGlows=(st.shieldGlows||[]).filter(h=>age(h)<600)
+        st.shieldGlows.forEach(h=>{const a=1-age(h)/600,x=h.id===1?st.x1:st.x2,y=h.id===1?st.y1:st.y2;ring(o,x,y,R+5+age(h)/600*16,0xc8cdce,a,3)})
+        st.shieldBreaks=(st.shieldBreaks||[]).filter(h=>age(h)<400)
+        st.shieldBreaks.forEach(h=>{const a=1-age(h)/400,d=age(h)/6;for(let i=0;i<6;i++){const ang=i/6*Math.PI*2;line(o,h.x+Math.cos(ang)*d,h.y+Math.sin(ang)*d,h.x+Math.cos(ang)*(d+7),h.y+Math.sin(ang)*(d+7),0xbdc3c7,a,3)}})
+        const armed=(timers,x,y)=>{const slash=timers.slash?.slashArmed,burst=timers.burst?.burstArmed;if(slash||burst){const p=.7+Math.sin(now/150)*.3,a=now/300,c=burst?0xf39c12:0x8e44ad;for(let i=0;i<4;i++){const ang=a+i*Math.PI/2;line(o,x+Math.cos(ang)*5*p,y-R-14+Math.sin(ang)*5*p,x+Math.cos(ang+Math.PI/2)*5*p,y-R-14+Math.sin(ang+Math.PI/2)*5*p,c,p,2)}}}
+        armed(st.skillTimers1,st.x1,st.y1);armed(st.skillTimers2,st.x2,st.y2)
+      }
       update() {
         driverRef.current?.()
         const st = stateRef.current
@@ -203,8 +284,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
     })
 
     return () => {
-      canvasRef.current = null
-      textureRef.current = null
       game.destroy(true)
     }
   }, [])
@@ -1115,700 +1194,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       draw()
     }
 
-    function draw() {
-      const canvas = canvasRef.current
-      if (!canvas) return
-      const ctx = canvas.getContext('2d')
-      const st = stateRef.current
-      if (!ctx || !st) return
-      ctx.clearRect(0, 0, W, H)
-
-      ctx.fillStyle = '#0d1117'
-      ctx.fillRect(0, 0, W, H)
-
-      ctx.strokeStyle = '#1e2a3a'; ctx.lineWidth = 1; ctx.setLineDash([4, 4])
-      ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke()
-      ctx.setLineDash([])
-
-      const now = Date.now()
-      // Collision, magic, projectile and critical-hit visuals are rendered by Phaser.
-      // Heal glow (Tanker) — hào quang xanh lá quanh nhân vật
-      st.healGlows = (st.healGlows || []).filter(h => now - h.t < 700)
-      st.healGlows.forEach(h => {
-        const alpha = 1 - (now - h.t) / 700
-        const gx = h.id === 1 ? st.x1 : st.x2
-        const gy = h.id === 1 ? st.y1 : st.y2
-        const pulse = (now - h.t) / 700
-        ctx.beginPath(); ctx.arc(gx, gy, R + 4 + pulse * 14, 0, Math.PI * 2)
-        ctx.strokeStyle = `rgba(46,204,113,${alpha * 0.9})`; ctx.lineWidth = 3; ctx.stroke()
-        ctx.beginPath(); ctx.arc(gx, gy, R + 2, 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(46,204,113,${alpha * 0.25})`; ctx.fill()
-        // Rising sparkles
-        for (let i = 0; i < 4; i++) {
-          const sAng = (i / 4) * Math.PI * 2
-          const sy = gy - pulse * 20 + Math.sin(sAng) * 4
-          const sx = gx + Math.cos(sAng) * (R * 0.7)
-          ctx.beginPath(); ctx.arc(sx, sy, 2.5 * (1 - pulse), 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(120,255,170,${alpha})`; ctx.fill()
-        }
-      })
-
-      // Berserker aura — hào quang đỏ đậm dần theo mốc máu mất
-      function drawBerserkerAura(cls, x, y, curHp, maxHp) {
-        if (cls?.id !== 'berserker' || curHp <= 0) return
-        const hpPct = (curHp / maxHp) * 100
-        if (hpPct >= 95) return
-        const steps = Math.min(9, Math.floor((95 - hpPct) / 10) + 1)
-        const intensity = steps / 9 // 0..1
-        const t = now / 250
-        const flicker = 0.75 + Math.sin(t) * 0.25
-
-        // Ring chính, dày hơn khi intensity cao
-        ctx.beginPath(); ctx.arc(x, y, R + 3 + intensity * 5, 0, Math.PI * 2)
-        ctx.strokeStyle = `rgba(192,57,43,${intensity * flicker * 0.9})`
-        ctx.lineWidth = 2 + intensity * 3
-        ctx.stroke()
-        ctx.beginPath(); ctx.arc(x, y, R + 1, 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(220,40,30,${intensity * flicker * 0.22})`
-        ctx.fill()
-
-        // Ring phụ bên ngoài khi intensity cao (>50%), tạo cảm giác năng lượng tràn ra
-        if (intensity > 0.5) {
-          const outerPulse = 0.6 + Math.sin(t * 1.7) * 0.4
-          ctx.beginPath(); ctx.arc(x, y, R + 8 + intensity * 6 * outerPulse, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(255,90,50,${(intensity - 0.5) * 2 * outerPulse * 0.5})`
-          ctx.lineWidth = 1.5
-          ctx.stroke()
-        }
-
-        // Ember bay lên quanh nhân vật, mật độ tăng theo intensity
-        const emberCount = Math.round(intensity * 5)
-        for (let i = 0; i < emberCount; i++) {
-          const seed = i * 137.5 // góc vàng để phân bố đều
-          const emberT = (now / 600 + seed) % 1
-          const ang = (seed % 360) * Math.PI / 180
-          const ex = x + Math.cos(ang) * (R + 4)
-          const ey = y + Math.sin(ang) * (R + 4) - emberT * 22
-          const emberAlpha = (1 - emberT) * intensity
-          ctx.beginPath(); ctx.arc(ex, ey, 1.8 * (1 - emberT * 0.5), 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(255,${140 - emberT * 60},60,${emberAlpha})`
-          ctx.fill()
-        }
-      }
-      drawBerserkerAura(cls1, st.x1, st.y1, st.hp1, c1.stats.hp)
-      drawBerserkerAura(cls2, st.x2, st.y2, st.hp2, c2.stats.hp)
-
-      // Dash trail
-      function drawDashTrail(dash, color) {
-        if (!dash) return
-        const progress = Math.min(1, (now - dash.startT) / DASH_DURATION)
-        if (progress <= 0) return
-        const cx2 = dash.fromX + (dash.toX - dash.fromX) * progress
-        const cy2 = dash.fromY + (dash.toY - dash.fromY) * progress
-        const dashAngle = Math.atan2(dash.toY - dash.fromY, dash.toX - dash.fromX)
-
-        // Motion blur trail (nhiều bóng mờ dần)
-        const segments = 8
-        for (let i = 0; i < segments; i++) {
-          const t = i / segments
-          const tx = dash.fromX + (cx2 - dash.fromX) * t
-          const ty = dash.fromY + (cy2 - dash.fromY) * t
-          const trailAlpha = (1 - t) * 0.45 * progress
-          ctx.beginPath(); ctx.arc(tx, ty, R * (0.35 + t * 0.45), 0, Math.PI * 2)
-          ctx.fillStyle = color + Math.floor(trailAlpha * 255).toString(16).padStart(2, '0')
-          ctx.fill()
-        }
-
-        // Speed lines song song với hướng lao tới, cho cảm giác tốc độ cao
-        for (let i = -1; i <= 1; i++) {
-          const perpX = Math.cos(dashAngle + Math.PI / 2) * i * 10
-          const perpY = Math.sin(dashAngle + Math.PI / 2) * i * 10
-          const lineLen = 30 * progress
-          ctx.beginPath()
-          ctx.moveTo(cx2 - Math.cos(dashAngle) * lineLen + perpX, cy2 - Math.sin(dashAngle) * lineLen + perpY)
-          ctx.lineTo(cx2 + perpX, cy2 + perpY)
-          ctx.strokeStyle = color + Math.floor((1 - Math.abs(i) * 0.4) * 150 * progress).toString(16).padStart(2, '0')
-          ctx.lineWidth = 2
-          ctx.stroke()
-        }
-
-        // Impact flash khi dash gần hoàn thành (sắp/đã chạm đích)
-        if (progress > 0.85) {
-          const impactP = (progress - 0.85) / 0.15
-          ctx.beginPath(); ctx.arc(cx2, cy2, R * 0.6 * impactP, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(255,255,255,${(1 - impactP) * 0.5})`
-          ctx.fill()
-        }
-      }
-      drawDashTrail(st.dash1, c1.color)
-      drawDashTrail(st.dash2, c2.color)
-
-      // ══════════════════════════════════════════════════════
-      // SKILL VISUAL EFFECTS
-      // ══════════════════════════════════════════════════════
-      st.skillFx = (st.skillFx || []).filter(fx => {
-        const life = { fireball: 750, toxic: 1000, freeze: 850, blind: 600, explosive: 750,
-          cleanse: 700, blessing: 800, fury: 600, rage: 700, devastating: 1100, revive: 1000 }[fx.type] || 500
-        return now - fx.t < life
-      })
-
-      st.skillFx.forEach(fx => {
-        const life = { fireball: 750, toxic: 1000, freeze: 850, blind: 600, explosive: 750,
-          cleanse: 700, blessing: 800, fury: 600, rage: 700, devastating: 1100, revive: 1000 }[fx.type] || 500
-        const p = (now - fx.t) / life // 0..1 progress
-        const alpha = 1 - p
-
-        if (fx.type === 'fireball') {
-          const tSec = (now - fx.t) / 1000
-          const travelP = Math.min(1, p * 1.5) // đến đích ở 67% vòng đời
-          const bx = fx.fromX + (fx.toX - fx.fromX) * travelP
-          const by = fx.fromY + (fx.toY - fx.fromY) * travelP
-
-          // Đuôi lửa để lại phía sau khi đang bay
-          if (travelP < 1) {
-            for (let i = 1; i <= 4; i++) {
-              const trailP = Math.max(0, travelP - i * 0.05)
-              const tx = fx.fromX + (fx.toX - fx.fromX) * trailP
-              const ty = fx.fromY + (fx.toY - fx.fromY) * trailP
-              ctx.beginPath(); ctx.arc(tx, ty, 9 - i * 1.4, 0, Math.PI * 2)
-              ctx.fillStyle = `rgba(255,${140 - i * 15},30,${(1 - i * 0.22) * alpha})`
-              ctx.fill()
-            }
-            const flicker = 0.85 + Math.sin(now / 35) * 0.15
-            ctx.beginPath(); ctx.arc(bx, by, 12 * flicker, 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(255,200,80,${Math.min(1, alpha * 1.6)})`
-            ctx.fill()
-            ctx.beginPath(); ctx.arc(bx, by, 19 * flicker, 0, Math.PI * 2)
-            ctx.strokeStyle = `rgba(255,150,50,${alpha * 0.7})`
-            ctx.lineWidth = 2.5
-            ctx.stroke()
-          } else {
-            // Va chạm: bùng nổ + particle văng ra + shockwave 2 lớp
-            const impactP = (p - 0.67) / 0.33
-            const eased = 1 - Math.pow(1 - Math.min(1, impactP), 2)
-            ;[{ maxR: 34, color: '255,180,60' }, { maxR: 24, color: '230,90,30' }].forEach((ring, i) => {
-              ctx.beginPath(); ctx.arc(fx.toX, fx.toY, 8 + eased * ring.maxR, 0, Math.PI * 2)
-              ctx.strokeStyle = `rgba(${ring.color},${(1 - eased) * alpha})`
-              ctx.lineWidth = 3 - i
-              ctx.stroke()
-            })
-            const GRAVITY = 70, DRAG = 2.5
-            ;(fx.particles || []).forEach(pt => {
-              const decel = Math.exp(-DRAG * tSec)
-              const dist = (pt.speed / DRAG) * (1 - decel)
-              const px = fx.toX + Math.cos(pt.angle) * dist
-              const py = fx.toY + Math.sin(pt.angle) * dist + 0.5 * GRAVITY * tSec * tSec
-              const pAlpha = Math.max(0, 1 - impactP * 1.4)
-              if (pAlpha <= 0) return
-              ctx.beginPath(); ctx.arc(px, py, pt.size * (1 - impactP * 0.4), 0, Math.PI * 2)
-              ctx.fillStyle = `rgba(255,${170 - impactP * 90},40,${pAlpha})`
-              ctx.fill()
-            })
-          }
-        }
-        else if (fx.type === 'toxic') {
-          // Bong bóng độc nổi lên với dao động ngang tự nhiên hơn, kích thước lệch nhau
-          for (let i = 0; i < 6; i++) {
-            const bubbleP = (p * 1.8 + i * 0.16) % 1
-            const wobble = Math.sin(i * 2.3 + now / 220) * (10 + i * 2)
-            const bx = fx.x + wobble
-            const by = fx.y - bubbleP * 34
-            const bAlpha = (1 - bubbleP) * alpha
-            ctx.beginPath(); ctx.arc(bx, by, (3 + (i % 3)) * (1 - bubbleP * 0.5), 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(46,204,113,${bAlpha * 0.85})`
-            ctx.fill()
-            ctx.beginPath(); ctx.arc(bx, by, (3 + (i % 3)) * (1 - bubbleP * 0.5) + 1.5, 0, Math.PI * 2)
-            ctx.strokeStyle = `rgba(120,255,170,${bAlpha * 0.5})`
-            ctx.lineWidth = 1
-            ctx.stroke()
-          }
-          // Vũng độc dưới chân, dao động nhẹ theo thời gian còn hiệu lực
-          const poolPulse = 0.85 + Math.sin(now / 180) * 0.15
-          ctx.beginPath(); ctx.ellipse(fx.x, fx.y + R * 0.6, (R + 8) * poolPulse, (R * 0.4), 0, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(39,174,96,${alpha * 0.22})`
-          ctx.fill()
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, R + 5, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(39,174,96,${alpha * 0.55})`
-          ctx.lineWidth = 2
-          ctx.stroke()
-        }
-        else if (fx.type === 'freeze') {
-          const tSec = (now - fx.t) / 1000
-          // Đóng băng nhanh: ring băng khép lại trong 20% đầu
-          const freezeP = Math.min(1, p / 0.2)
-          const freezeEase = 1 - Math.pow(1 - freezeP, 3)
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, R + 8 - freezeEase * 4, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(120,200,255,${alpha * 0.9})`
-          ctx.lineWidth = 3
-          ctx.stroke()
-          // Tinh thể lớn bao quanh, dựng lên dần
-          const spikes = 6
-          for (let i = 0; i < spikes; i++) {
-            const ang = (i / spikes) * Math.PI * 2
-            const growP = Math.min(1, (p - i * 0.02) / 0.3)
-            if (growP <= 0) continue
-            const len = (R + 4) * growP
-            const ix = fx.x + Math.cos(ang) * len
-            const iy = fx.y + Math.sin(ang) * len
-            ctx.save(); ctx.translate(ix, iy); ctx.rotate(ang)
-            ctx.fillStyle = `rgba(170,225,255,${alpha * 0.95})`
-            ctx.beginPath(); ctx.moveTo(-3.5, 0); ctx.lineTo(0, -11 * growP); ctx.lineTo(3.5, 0); ctx.lineTo(0, 3); ctx.closePath()
-            ctx.fill()
-            ctx.strokeStyle = `rgba(255,255,255,${alpha * 0.6})`; ctx.lineWidth = 0.8; ctx.stroke()
-            ctx.restore()
-          }
-          // Hạt tuyết bay lơ lửng quanh nạn nhân
-          ;(fx.particles || []).forEach((pt, i) => {
-            const floatY = Math.sin(tSec * 2 + i) * 5
-            const px = fx.x + Math.cos(pt.angle + tSec * 0.5) * (R + 10)
-            const py = fx.y + Math.sin(pt.angle + tSec * 0.5) * (R + 10) + floatY
-            ctx.beginPath(); ctx.arc(px, py, pt.size, 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(220,245,255,${alpha * 0.8})`
-            ctx.fill()
-          })
-        }
-        else if (fx.type === 'blind') {
-          // Vụt sáng trắng ngắn khi gây mù (giật gân, tương phản với sương mù xám)
-          if (p < 0.12) {
-            ctx.beginPath(); ctx.arc(fx.x, fx.y, R + 15, 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(255,255,255,${(1 - p / 0.12) * 0.5})`
-            ctx.fill()
-          }
-          // Sương mù xoáy tròn tỏa ra
-          for (let i = 0; i < 4; i++) {
-            const ang = (i / 4) * Math.PI * 2 + p * 3 + now / 500
-            const dist = R + 6 + p * 22
-            const swirl = Math.sin(now / 200 + i) * 4
-            ctx.beginPath()
-            ctx.arc(fx.x + Math.cos(ang) * dist + swirl, fx.y + Math.sin(ang) * dist, 6 - p * 3, 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(189,195,199,${alpha * 0.65})`
-            ctx.fill()
-          }
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, R + 3 + p * 16, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(149,165,166,${alpha * 0.3})`
-          ctx.fill()
-        }
-        else if (fx.type === 'explosive') {
-          const tSec = (now - fx.t) / 1000
-
-          if (p < 0.15) {
-            const flashA = (1 - p / 0.15)
-            ctx.beginPath(); ctx.arc(fx.x, fx.y, 30 * (1 - flashA * 0.3), 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(255,255,255,${flashA * 0.9})`
-            ctx.fill()
-          }
-
-          const rings = [
-            { delay: 0,    color: '255,220,150', maxR: 55 },
-            { delay: 0.08, color: '255,140,60',  maxR: 42 },
-            { delay: 0.16, color: '192,57,43',   maxR: 32 },
-          ]
-          rings.forEach(ring => {
-            const rp = Math.max(0, Math.min(1, (p - ring.delay) / (1 - ring.delay)))
-            if (rp <= 0) return
-            const eased = 1 - Math.pow(1 - rp, 3)
-            const ringAlpha = (1 - rp) * alpha
-            ctx.beginPath(); ctx.arc(fx.x, fx.y, 6 + eased * ring.maxR, 0, Math.PI * 2)
-            ctx.strokeStyle = `rgba(${ring.color},${ringAlpha})`
-            ctx.lineWidth = 3.5 * (1 - rp * 0.6)
-            ctx.stroke()
-          })
-
-          const coreP = Math.min(1, p * 2.5)
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, 10 + coreP * 8, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(255,150,50,${Math.max(0, 0.5 - p * 0.6)})`
-          ctx.fill()
-
-          const GRAVITY = 90, DRAG = 2.2
-          ;(fx.particles || []).forEach(pt => {
-            const decel = Math.exp(-DRAG * tSec)
-            const dist = (pt.speed / DRAG) * (1 - decel)
-            const px = fx.x + Math.cos(pt.angle) * dist
-            const py = fx.y + Math.sin(pt.angle) * dist + 0.5 * GRAVITY * tSec * tSec
-            const particleAlpha = Math.max(0, 1 - p * 1.3)
-            if (particleAlpha <= 0) return
-            const flick = 0.7 + Math.sin(now / 30 + pt.angle * 10) * 0.3
-            ctx.beginPath(); ctx.arc(px, py, pt.size * (1 - p * 0.5) * flick, 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(255,${180 - p * 100},${40 - p * 40},${particleAlpha})`
-            ctx.fill()
-          })
-
-          if (p > 0.5) {
-            const smokeP = (p - 0.5) / 0.5
-            ctx.beginPath(); ctx.arc(fx.x, fx.y - smokeP * 12, 14 + smokeP * 10, 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(80,80,80,${(1 - smokeP) * 0.25})`
-            ctx.fill()
-          }
-        }
-        else if (fx.type === 'cleanse') {
-          // Vòng sáng kép lan tỏa + hạt sáng bay lên xoắn ốc
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, R + 2 + p * 30, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(26,188,156,${(1 - p) * 0.9})`
-          ctx.lineWidth = 2.5
-          ctx.stroke()
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, R + 2 + Math.max(0, p - 0.2) * 30, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(150,255,230,${(1 - p) * 0.6})`
-          ctx.lineWidth = 1.5
-          ctx.stroke()
-          for (let i = 0; i < 6; i++) {
-            const ang = (i / 6) * Math.PI * 2 + p * 4
-            const dist = R * 0.5 + p * 24
-            const px = fx.x + Math.cos(ang) * dist
-            const py = fx.y + Math.sin(ang) * dist - p * 14
-            ctx.beginPath(); ctx.arc(px, py, 2.5 * (1 - p), 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(200,255,240,${alpha})`
-            ctx.fill()
-          }
-        }
-        else if (fx.type === 'blessing') {
-          // 4 tia sáng vàng rơi lệch nhau + hào quang nền tỏa nhẹ
-          for (let i = 0; i < 4; i++) {
-            const off = (i - 1.5) * 10
-            const dropP = (p * 1.3 + i * 0.22) % 1
-            const dropEase = dropP * dropP // ease-in, rơi nhanh dần
-            const startY = fx.y - R - 26
-            const endY = fx.y - R + 6
-            ctx.beginPath()
-            ctx.moveTo(fx.x + off, startY + (endY - startY) * dropEase)
-            ctx.lineTo(fx.x + off, startY + (endY - startY) * dropEase + 12)
-            const beamAlpha = Math.sin(dropP * Math.PI) // sáng nhất giữa hành trình
-            ctx.strokeStyle = `rgba(255,240,180,${beamAlpha * 0.9})`
-            ctx.lineWidth = 2.2
-            ctx.stroke()
-          }
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, R + 6 + Math.sin(now / 200) * 2, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(249,231,159,${alpha * 0.75})`
-          ctx.lineWidth = 2
-          ctx.stroke()
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, R + 3, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(255,245,200,${alpha * 0.15})`
-          ctx.fill()
-        }
-        else if (fx.type === 'fury') {
-          // Vòng lửa nhỏ nhấp nháy mạnh + tia lửa bắn ra ngẫu nhiên
-          const pulse = 0.8 + Math.sin(now / 80) * 0.2
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, (R + 3) * pulse, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(231,76,60,${alpha * 0.9})`
-          ctx.lineWidth = 2.5
-          ctx.stroke()
-          for (let i = 0; i < 3; i++) {
-            const ang = (i / 3) * Math.PI * 2 + now / 150
-            const dist = R + 6 + Math.sin(now / 60 + i * 2) * 6
-            ctx.beginPath()
-            ctx.arc(fx.x + Math.cos(ang) * dist, fx.y + Math.sin(ang) * dist, 2.2, 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(255,140,60,${alpha * 0.85})`
-            ctx.fill()
-          }
-        }
-        else if (fx.type === 'rage') {
-          // Hào quang cam đậm ổn định với nhịp đập chậm, khác Fury (rung nhanh)
-          const breathe = 1 + Math.sin(now / 250) * 0.06
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, (R + 4) * breathe, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(211,84,0,${alpha * 0.85})`
-          ctx.lineWidth = 3
-          ctx.stroke()
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, (R + 4) * breathe + 5, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(230,120,30,${alpha * 0.35})`
-          ctx.lineWidth = 1.5
-          ctx.stroke()
-        }
-        else if (fx.type === 'devastating') {
-          const tSec = (now - fx.t) / 1000
-          // Sóng xung kích 3 lớp ease-out mạnh, biên độ lớn hơn hẳn các skill khác
-          const rings = [
-            { delay: 0,    maxR: 70, color: '155,89,182' },
-            { delay: 0.1,  maxR: 50, color: '190,130,220' },
-            { delay: 0.2,  maxR: 34, color: '220,180,255' },
-          ]
-          rings.forEach(ring => {
-            const rp = Math.max(0, Math.min(1, (p - ring.delay) / (1 - ring.delay)))
-            if (rp <= 0) return
-            const eased = 1 - Math.pow(1 - rp, 2.5)
-            ctx.beginPath(); ctx.arc(fx.x, fx.y, R + eased * ring.maxR, 0, Math.PI * 2)
-            ctx.strokeStyle = `rgba(${ring.color},${(1 - rp) * alpha})`
-            ctx.lineWidth = 4 * (1 - rp * 0.5)
-            ctx.stroke()
-          })
-          // Particle năng lượng bắn thẳng ra ngoài, nhanh và dứt khoát
-          const DRAG = 1.6
-          ;(fx.particles || []).forEach(pt => {
-            const decel = Math.exp(-DRAG * tSec)
-            const dist = (pt.speed / DRAG) * (1 - decel)
-            const px = fx.x + Math.cos(pt.angle) * dist
-            const py = fx.y + Math.sin(pt.angle) * dist
-            const pAlpha = Math.max(0, 1 - p * 1.2)
-            if (pAlpha <= 0) return
-            ctx.save(); ctx.translate(px, py); ctx.rotate(pt.angle)
-            ctx.fillStyle = `rgba(200,150,255,${pAlpha})`
-            ctx.beginPath(); ctx.ellipse(0, 0, pt.size * 1.8, pt.size * 0.6, 0, 0, Math.PI * 2)
-            ctx.fill()
-            ctx.restore()
-          })
-        }
-        else if (fx.type === 'revive') {
-          const tSec = (now - fx.t) / 1000
-          // Bùng sáng vàng mạnh mẽ: flash trắng-vàng đầu, sau đó tia sáng bắn ra + ring kép
-          if (p < 0.2) {
-            const flashA = 1 - p / 0.2
-            ctx.beginPath(); ctx.arc(fx.x, fx.y, R + 20, 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(255,245,200,${flashA * 0.7})`
-            ctx.fill()
-          }
-          ;[R + 40, R + 25].forEach((maxR, i) => {
-            const rp = Math.min(1, p * (1 + i * 0.3))
-            const eased = 1 - Math.pow(1 - rp, 3)
-            ctx.beginPath(); ctx.arc(fx.x, fx.y, R + eased * (maxR - R), 0, Math.PI * 2)
-            ctx.strokeStyle = `rgba(241,196,15,${(1 - rp) * alpha})`
-            ctx.lineWidth = 3 - i
-            ctx.stroke()
-          })
-          const DRAG = 1.4
-          ;(fx.particles || []).forEach(pt => {
-            const decel = Math.exp(-DRAG * tSec)
-            const dist = (pt.speed / DRAG) * (1 - decel)
-            const px = fx.x + Math.cos(pt.angle) * dist
-            const py = fx.y + Math.sin(pt.angle) * dist
-            const pAlpha = Math.max(0, 1 - p * 1.1)
-            if (pAlpha <= 0) return
-            const flick = 0.7 + Math.sin(now / 25 + pt.angle * 8) * 0.3
-            ctx.beginPath(); ctx.arc(px, py, pt.size * flick, 0, Math.PI * 2)
-            ctx.fillStyle = `rgba(255,225,${100 + pt.angle * 20 % 60},${pAlpha})`
-            ctx.fill()
-          })
-        }
-      })
-
-      // Armed indicator (Slash/Burst) — hiện liên tục khi đòn tiếp theo được cường hóa
-      function drawArmedIndicator(timers, x, y) {
-        const slashOn = timers.slash?.slashArmed
-        const burstOn = timers.burst?.burstArmed
-        if (!slashOn && !burstOn) return
-        const pulse = 0.7 + Math.sin(now / 150) * 0.3
-        const color = burstOn ? '#f39c12' : '#8e44ad'
-        ctx.save()
-        ctx.translate(x, y - R - 14)
-        ctx.rotate(now / 300)
-        // Kim cương xoay thay vì chấm tròn đơn giản, để phân biệt rõ với các glow khác
-        ctx.beginPath()
-        ctx.moveTo(0, -6 * pulse); ctx.lineTo(5 * pulse, 0); ctx.lineTo(0, 6 * pulse); ctx.lineTo(-5 * pulse, 0)
-        ctx.closePath()
-        ctx.fillStyle = color
-        ctx.globalAlpha = pulse
-        ctx.fill()
-        ctx.restore()
-        ctx.globalAlpha = 1
-      }
-      drawArmedIndicator(st.skillTimers1, st.x1, st.y1)
-      drawArmedIndicator(st.skillTimers2, st.x2, st.y2)
-
-      // Slash effect
-      st.slashes = (st.slashes || []).filter(s => now - s.t < 400)
-      st.slashes.forEach(s => {
-        const alpha = 1 - (now - s.t) / 400
-        const len = R * 2.2
-        ctx.save()
-        ctx.translate(s.x, s.y)
-        ctx.rotate(s.angle + Math.PI / 4)
-        ctx.globalAlpha = alpha
-        // Cross slash lines
-        ctx.strokeStyle = '#fff'
-        ctx.lineWidth = 3
-        ctx.beginPath(); ctx.moveTo(-len, 0); ctx.lineTo(len, 0); ctx.stroke()
-        ctx.beginPath(); ctx.moveTo(0, -len); ctx.lineTo(0, len); ctx.stroke()
-        // Color glow
-        ctx.strokeStyle = s.color
-        ctx.lineWidth = 6
-        ctx.globalAlpha = alpha * 0.4
-        ctx.beginPath(); ctx.moveTo(-len, 0); ctx.lineTo(len, 0); ctx.stroke()
-        ctx.beginPath(); ctx.moveTo(0, -len); ctx.lineTo(0, len); ctx.stroke()
-        ctx.restore()
-        ctx.globalAlpha = 1
-      })
-
-      // Dodge blur (Rider) — nhoè theo hướng di chuyển khi né thành công
-      st.dodgeBlurs = (st.dodgeBlurs || []).filter(b => now - b.t < 350)
-      function drawDodgeBlur(blurs, id, x, y, dx, dy, c) {
-        const active = blurs.find(b => b.id === id)
-        if (!active) return
-        const alpha = 1 - (now - active.t) / 350
-        const mag = Math.hypot(dx, dy) || 1
-        const nx = -dx / mag, ny = -dy / mag
-        for (let i = 1; i <= 4; i++) {
-          const bx = x + nx * i * 7
-          const by = y + ny * i * 7
-          const a = alpha * (1 - i / 5) * 0.5
-          ctx.beginPath(); ctx.arc(bx, by, R * (1 - i * 0.08), 0, Math.PI * 2)
-          ctx.fillStyle = c.color; ctx.globalAlpha = a
-          ctx.fill()
-        }
-        ctx.globalAlpha = 1
-      }
-      drawDodgeBlur(st.dodgeBlurs, 1, st.x1, st.y1, st.dx1, st.dy1, c1)
-      drawDodgeBlur(st.dodgeBlurs, 2, st.x2, st.y2, st.dx2, st.dy2, c2)
-
-      // Fighter bodies and avatar textures are rendered by native Phaser Game Objects.
-
-      // ── Status icons: hiển thị liên tục các debuff đang active phía trên đầu ──
-      function drawStatusIcons(x, y, isC1) {
-        const dots = isC1 ? st.dots1 : st.dots2
-        const frozen = getBuffTotal(st, isC1, 'frozen') > 0
-        const missCount = isC1 ? st.missCount1 : st.missCount2
-        const icons = []
-        // Gom theo type để không lặp icon nếu có nhiều stack cùng loại DoT
-        const seenTypes = new Set()
-        dots.forEach(d => {
-          if (seenTypes.has(d.type)) return
-          seenTypes.add(d.type)
-          if (d.type === 'burn') icons.push({ kind: 'burn' })
-          else if (d.type === 'poison') icons.push({ kind: 'poison' })
-          else if (d.type === 'rageBurn') icons.push({ kind: 'burn' }) // dùng chung icon lửa
-        })
-        if (frozen) icons.push({ kind: 'frozen' })
-        if (missCount > 0) icons.push({ kind: 'blind' })
-        if (!icons.length) return
-
-        const spacing = 15
-        const startX = x - ((icons.length - 1) * spacing) / 2
-        const iconY = y - R - 22
-
-        icons.forEach((ic, i) => {
-          const ix = startX + i * spacing
-          const bob = Math.sin(now / 300 + i) * 1.5 // nhấp nhô nhẹ để dễ nhận biết đang active
-
-          if (ic.kind === 'burn') {
-            // Ngọn lửa nhỏ
-            const flick = 0.8 + Math.sin(now / 60 + i) * 0.2
-            ctx.save(); ctx.translate(ix, iconY + bob)
-            ctx.beginPath()
-            ctx.moveTo(0, 6 * flick); ctx.quadraticCurveTo(-5, 0, 0, -7 * flick)
-            ctx.quadraticCurveTo(5, 0, 0, 6 * flick)
-            ctx.fillStyle = '#e67e22'; ctx.fill()
-            ctx.beginPath()
-            ctx.moveTo(0, 3); ctx.quadraticCurveTo(-2.5, 0, 0, -3.5); ctx.quadraticCurveTo(2.5, 0, 0, 3)
-            ctx.fillStyle = '#f9e79f'; ctx.fill()
-            ctx.restore()
-          }
-          else if (ic.kind === 'poison') {
-            // Giọt độc
-            ctx.save(); ctx.translate(ix, iconY + bob)
-            ctx.beginPath()
-            ctx.moveTo(0, -7); ctx.quadraticCurveTo(6, 4, 0, 7); ctx.quadraticCurveTo(-6, 4, 0, -7)
-            ctx.fillStyle = '#27ae60'; ctx.fill()
-            ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 0.8; ctx.stroke()
-            ctx.restore()
-          }
-          else if (ic.kind === 'frozen') {
-            // Bông tuyết
-            ctx.save(); ctx.translate(ix, iconY + bob); ctx.rotate(now / 800)
-            for (let a = 0; a < 3; a++) {
-              ctx.save(); ctx.rotate((a / 3) * Math.PI)
-              ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(0, 7); ctx.stroke()
-              ctx.strokeStyle = '#aed6f1'; ctx.lineWidth = 1.5
-              ctx.stroke()
-              ctx.restore()
-            }
-            ctx.restore()
-          }
-          else if (ic.kind === 'blind') {
-            // Mắt gạch chéo
-            ctx.save(); ctx.translate(ix, iconY + bob)
-            ctx.beginPath(); ctx.ellipse(0, 0, 6, 3.5, 0, 0, Math.PI * 2)
-            ctx.strokeStyle = '#bdc3c7'; ctx.lineWidth = 1.3; ctx.stroke()
-            ctx.beginPath(); ctx.arc(0, 0, 2, 0, Math.PI * 2)
-            ctx.fillStyle = '#bdc3c7'; ctx.fill()
-            ctx.beginPath(); ctx.moveTo(-6, -5); ctx.lineTo(6, 5)
-            ctx.strokeStyle = '#e74c3c'; ctx.lineWidth = 1.5; ctx.stroke()
-            ctx.restore()
-          }
-
-          // Nền tròn mờ phía sau icon để nổi bật hơn trên nền đấu trường tối
-          ctx.save()
-          ctx.globalCompositeOperation = 'destination-over'
-          ctx.beginPath(); ctx.arc(ix, iconY + bob, 8, 0, Math.PI * 2)
-          ctx.fillStyle = 'rgba(0,0,0,0.4)'
-          ctx.fill()
-          ctx.restore()
-        })
-      }
-      drawStatusIcons(st.x1, st.y1, true)
-      drawStatusIcons(st.x2, st.y2, false)
-
-      // Tanker shield — đè lên nhân vật khi đang có khiên
-      function drawShield(x, y, hp, hasShield) {
-        if (hp <= 0 || !hasShield) return
-        const pulse = 0.85 + Math.sin(now / 280) * 0.15
-        ctx.save()
-
-        // Lớp fill mờ nền
-        ctx.beginPath(); ctx.arc(x, y, R + 6, 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(189,195,199,${0.15 * pulse})`
-        ctx.fill()
-
-        // Khung hexagon xoay chậm — trông giống khiên năng lượng hơn vòng tròn trơn
-        const sides = 6
-        const rot = now / 2000
-        ctx.beginPath()
-        for (let i = 0; i <= sides; i++) {
-          const ang = (i / sides) * Math.PI * 2 + rot
-          const hx = x + Math.cos(ang) * (R + 6)
-          const hy = y + Math.sin(ang) * (R + 6)
-          if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy)
-        }
-        ctx.closePath()
-        ctx.strokeStyle = `rgba(127,140,141,${0.9 * pulse})`
-        ctx.lineWidth = 2.5
-        ctx.stroke()
-
-        // Vòng tròn trong nhẹ để làm dịu góc cạnh hexagon
-        ctx.beginPath(); ctx.arc(x, y, R + 4, 0, Math.PI * 2)
-        ctx.strokeStyle = `rgba(200,210,211,${0.4 * pulse})`
-        ctx.lineWidth = 1
-        ctx.stroke()
-
-        // Highlight arc chạy quanh khiên (giữ nguyên, vẫn hiệu quả)
-        ctx.beginPath()
-        ctx.arc(x, y, R + 6, (now / 500) % (Math.PI * 2), (now / 500) % (Math.PI * 2) + 0.8)
-        ctx.strokeStyle = 'rgba(255,255,255,0.85)'
-        ctx.lineWidth = 2
-        ctx.stroke()
-
-        ctx.restore()
-      }
-      drawShield(st.x1, st.y1, st.hp1, st.hasShield1)
-      drawShield(st.x2, st.y2, st.hp2, st.hasShield2)
-
-      // Shield glow (vừa nhận khiên)
-      st.shieldGlows = (st.shieldGlows || []).filter(g => now - g.t < 600)
-      st.shieldGlows.forEach(g => {
-        const alpha = 1 - (now - g.t) / 600
-        const gx = g.id === 1 ? st.x1 : st.x2
-        const gy = g.id === 1 ? st.y1 : st.y2
-        const pulse = (now - g.t) / 600
-        ctx.beginPath(); ctx.arc(gx, gy, R + 5 + pulse * 16, 0, Math.PI * 2)
-        ctx.strokeStyle = `rgba(200,205,206,${alpha})`; ctx.lineWidth = 3; ctx.stroke()
-      })
-
-      // Shield break (khiên vừa vỡ khi phản sát thương)
-      st.shieldBreaks = (st.shieldBreaks || []).filter(b => now - b.t < 400)
-      st.shieldBreaks.forEach(b => {
-        const alpha = 1 - (now - b.t) / 400
-        const shards = 6
-        for (let i = 0; i < shards; i++) {
-          const ang = (i / shards) * Math.PI * 2
-          const dist = (now - b.t) / 6
-          const sx = b.x + Math.cos(ang) * dist
-          const sy = b.y + Math.sin(ang) * dist
-          ctx.save()
-          ctx.translate(sx, sy)
-          ctx.rotate(ang)
-          ctx.fillStyle = `rgba(189,195,199,${alpha})`
-          ctx.beginPath(); ctx.moveTo(-3, -5); ctx.lineTo(3, -5); ctx.lineTo(0, 5); ctx.closePath()
-          ctx.fill()
-          ctx.restore()
-        }
-      })
-      textureRef.current?.refresh()
-    }
+    function draw() {} // Phaser owns all battle rendering; simulation calls this for legacy checkpoints.
 
     driverRef.current = loop
     return () => { driverRef.current = null }
