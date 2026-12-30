@@ -72,6 +72,10 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         canvasRef.current = texture.getSourceImage()
         this.add.image(0, 0, 'battle-frame').setOrigin(0)
       }
+
+      update() {
+        driverRef.current?.()
+      }
     }
 
     const game = new Phaser.Game({
@@ -95,7 +99,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
     }
   }, [])
   const stateRef = useRef(null)
-  const rafRef = useRef(null)
+  const driverRef = useRef(null)
   const imgCache = useRef({})
   const [hp1, setHp1] = useState(c1.stats.hp)
   const [hp2, setHp2] = useState(c2.stats.hp)
@@ -1000,7 +1004,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       st.y2 = Math.max(R, Math.min(H - R, st.y2))
 
       draw()
-      rafRef.current = requestAnimationFrame(loop)
     }
 
     function draw() {
@@ -1796,8 +1799,8 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       textureRef.current?.refresh()
     }
 
-    rafRef.current = requestAnimationFrame(loop)
-    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current) }
+    driverRef.current = loop
+    return () => { driverRef.current = null }
   }, [])
 
   const maxHp1 = c1.stats.hp, maxHp2 = c2.stats.hp
@@ -1852,7 +1855,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       )}
 
       <div className={styles.topbar}>
-        <button className={styles.backBtn} onClick={() => { cancelAnimationFrame(rafRef.current); onGoList() }}>← Danh sách</button>
+        <button className={styles.backBtn} onClick={onGoList}>← Danh sách</button>
         <div className={styles.title}>⚔️ Đấu trường</div>
       </div>
 
