@@ -86,10 +86,17 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
           fighter.avatarMask = maskShape
         }
 
+        const aura = this.add.circle(0, 0, R + 11).setStrokeStyle(2, colorOfFighter(character.color), 0.48).setFillStyle(0x000000, 0)
+        const orbit = this.add.arc(0, 0, R + 16, 205, 330, false, 0xffffff, 0).setStrokeStyle(2, colorOfFighter(character.color), 0.9)
+        const orbitDot = this.add.circle(0, 0, 3.5, 0xffffff, 0.95).setBlendMode(Phaser.BlendModes.ADD)
+        fighter.add([aura, orbit, orbitDot])
         const rim = this.add.circle(0, 0, R + 2).setStrokeStyle(2, 0xffffff, 0.9).setFillStyle(0x000000, 0)
         fighter.add(rim)
         fighter.body = body
         fighter.rim = rim
+        fighter.aura = aura
+        fighter.orbit = orbit
+        fighter.orbitDot = orbitDot
         return fighter
       }
 
@@ -99,8 +106,27 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         bg.lineStyle(1, 0x1e2a3a, 0.8)
         for (let x = 30; x < W; x += 30) bg.lineBetween(x, 0, x, H)
         for (let y = 20; y < H; y += 30) bg.lineBetween(0, y, W, y)
-        bg.lineStyle(1, 0x34495e, 0.8)
-        bg.lineBetween(W / 2, 0, W / 2, H)
+        // A layered sci-fi arena replaces the flat grid with a visible combat stage.
+        const stage = this.add.graphics().setDepth(1)
+        stage.fillStyle(0x14243a, 0.52).fillEllipse(W / 2, H / 2, 510, 230)
+        stage.lineStyle(3, 0x2874a6, 0.72).strokeEllipse(W / 2, H / 2, 510, 230)
+        stage.lineStyle(1.5, 0x4fc3f7, 0.32).strokeEllipse(W / 2, H / 2, 470, 198)
+        stage.lineStyle(2, 0x263f5b, 0.95).strokeRect(18, 18, W - 36, H - 36)
+        stage.lineStyle(2, 0x3a789e, 0.65)
+        for (let i = 0; i < 8; i++) {
+          const x = 65 + i * 110
+          stage.lineBetween(x, 24, x + 28, 24)
+          stage.lineBetween(x, H - 24, x + 28, H - 24)
+        }
+        stage.fillStyle(0x38bdf8, 0.12).fillCircle(W / 2, H / 2, 76)
+        stage.lineStyle(2, 0x38bdf8, 0.48).strokeCircle(W / 2, H / 2, 76)
+        stage.lineStyle(1, 0x93c5fd, 0.28).strokeCircle(W / 2, H / 2, 58)
+        stage.lineBetween(W / 2 - 100, H / 2, W / 2 + 100, H / 2)
+        stage.lineBetween(W / 2, H / 2 - 100, W / 2, H / 2 + 100)
+        this.stageCore = this.add.circle(W / 2, H / 2, 12, 0x38bdf8, 0.18).setStrokeStyle(2, 0x7dd3fc, 0.8).setDepth(2)
+        this.tweens.add({ targets: this.stageCore, scale: 1.8, alpha: 0.55, duration: 1250, yoyo: true, repeat: -1, ease: 'Sine.InOut' })
+        this.stageRing = this.add.arc(W / 2, H / 2, 88, 0, 300, false, 0xffffff, 0).setStrokeStyle(2, 0x38bdf8, 0.42).setDepth(2)
+        this.tweens.add({ targets: this.stageRing, angle: 360, duration: 9000, repeat: -1 })
 
         // Soft additive glow beneath each fighter gives the arena more depth.
         this.fighterGlows = [
@@ -142,6 +168,12 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         fighter.setScale(pulse)
         fighter.rim.setStrokeStyle(2.5, Phaser.Display.Color.HexStringToColor(color || '#ffffff').color, 0.95)
         if (fighter.avatarMask) fighter.avatarMask.setPosition(x - R, y - R)
+        fighter.aura?.setAlpha(0.42 + Math.sin(this.time.now / 150 + index) * 0.18)
+        fighter.aura?.setScale(1 + Math.sin(this.time.now / 210 + index) * 0.07)
+        if (fighter.orbit && fighter.orbitDot) {
+          fighter.orbit.setRotation(this.time.now / 520 * (index ? -1 : 1))
+          fighter.orbitDot.setPosition(Math.cos(this.time.now / 330 + index * Math.PI) * (R + 16), Math.sin(this.time.now / 330 + index * Math.PI) * (R + 16))
+        }
         const glow = this.fighterGlows?.[index]
         if (glow) {
           glow.setPosition(x, y).setVisible(hp > 0)
@@ -328,6 +360,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
           }
           this.cameras.main.shake(110, 0.003)
         }
+        this.stageRing?.setRotation(this.time.now / 1800)
         this.renderNativeEffects(st, Date.now())
       }
     }
