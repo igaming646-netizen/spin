@@ -1763,8 +1763,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       drawShield(st.x1, st.y1, st.hp1, st.hasShield1)
       drawShield(st.x2, st.y2, st.hp2, st.hasShield2)
 
-      textureRef.current?.refresh()
-
       // Shield glow (vừa nhận khiên)
       st.shieldGlows = (st.shieldGlows || []).filter(g => now - g.t < 600)
       st.shieldGlows.forEach(g => {
@@ -1795,6 +1793,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
           ctx.restore()
         }
       })
+      textureRef.current?.refresh()
     }
 
     rafRef.current = requestAnimationFrame(loop)
