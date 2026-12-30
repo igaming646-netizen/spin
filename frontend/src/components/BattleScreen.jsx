@@ -239,7 +239,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
           const dots=isC1?st.dots1:st.dots2, kinds=[]
           if(dots.some(d=>d.type==='burn'||d.type==='rageBurn'))kinds.push('🔥')
           if(dots.some(d=>d.type==='poison'))kinds.push('☠')
-          if((isC1?st.buffs1:st.buffs2||[]).some(b=>b.type==='frozen'&&b.expiresAt>Date.now()&&b.value>0))kinds.push('❄')
+          if(((isC1?st.buffs1:st.buffs2)||[]).some(b=>b.type==='frozen'&&b.expiresAt>Date.now()&&b.value>0))kinds.push('❄')
           if((isC1?st.missCount1:st.missCount2)>0)kinds.push('◉̸')
           const label=this.statusLabels[index];label.setText(kinds.join('  '));label.setPosition(x,y-R-25);label.setVisible(kinds.length>0)
         }
