@@ -182,7 +182,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
 
         const dashTrail = (d, color) => {
           if(!d)return
-          const p=Math.min(1,age({t:d.startT})/DASH_DURATION); if(p<=0)return
+          const p=Math.min(1,age({t:d.startT})/250); if(p<=0)return
           const x=d.fromX+(d.toX-d.fromX)*p,y=d.fromY+(d.toY-d.fromY)*p,a=Math.atan2(d.toY-d.fromY,d.toX-d.fromX),c=colorOf(color)
           for(let i=0;i<8;i++){const t=i/8;dot(g,d.fromX+(x-d.fromX)*t,d.fromY+(y-d.fromY)*t,R*(.35+t*.45),c,(1-t)*.45*p)}
           for(let i=-1;i<=1;i++){const px=Math.cos(a+Math.PI/2)*i*10,py=Math.sin(a+Math.PI/2)*i*10;line(g,x-Math.cos(a)*30*p+px,y-Math.sin(a)*30*p+py,x+px,y+py,c,(1-Math.abs(i)*.4)*.6*p,2)}
