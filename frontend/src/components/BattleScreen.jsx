@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react'
+import Phaser from 'phaser'
 import { STAT_ORDER, STAT_LABELS, CLASSES, CLASS_STAT_LABELS, CLASS_STAT_ICONS, CLASS_STAT_RANGES, DEFAULT_CRIT_DAMAGE, SKILLS, EQUIPMENT, uid } from '../utils/constants'
 import { api } from '../utils/api'
 import styles from './BattleScreen.module.css'
@@ -56,8 +57,46 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
   }), [c2Raw, equipEff2])
 
   const canvasRef = useRef(null)
+  const textureRef = useRef(null)
+
+  useEffect(() => {
+    class BattleArenaScene extends Phaser.Scene {
+      constructor() {
+        super('BattleArena')
+      }
+
+      create() {
+        const texture = this.textures.createCanvas('battle-frame', W, H)
+        textureRef.current = texture
+        canvasRef.current = texture.getSourceImage()
+        this.add.image(0, 0, 'battle-frame').setOrigin(0)
+      }
+
+      update() {
+        driverRef.current?.()
+      }
+    }
+
+    const game = new Phaser.Game({
+      type: Phaser.AUTO,
+      width: W,
+      height: H,
+      parent: 'battle-phaser-container',
+      transparent: false,
+      backgroundColor: '#0d1117',
+      scene: BattleArenaScene,
+      render: { antialias: true, pixelArt: false },
+      banner: false,
+    })
+
+    return () => {
+      canvasRef.current = null
+      textureRef.current = null
+      game.destroy(true)
+    }
+  }, [])
   const stateRef = useRef(null)
-  const rafRef = useRef(null)
+  const driverRef = useRef(null)
   const imgCache = useRef({})
   const [hp1, setHp1] = useState(c1.stats.hp)
   const [hp2, setHp2] = useState(c2.stats.hp)
@@ -962,7 +1001,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       st.y2 = Math.max(R, Math.min(H - R, st.y2))
 
       draw()
-      rafRef.current = requestAnimationFrame(loop)
     }
 
     function draw() {
@@ -970,6 +1008,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       if (!canvas) return
       const ctx = canvas.getContext('2d')
       const st = stateRef.current
+      if (!ctx || !st) return
       ctx.clearRect(0, 0, W, H)
 
       ctx.fillStyle = '#0d1117'
@@ -1754,10 +1793,11 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
           ctx.restore()
         }
       })
+      textureRef.current?.refresh()
     }
 
-    rafRef.current = requestAnimationFrame(loop)
-    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current) }
+    driverRef.current = loop
+    return () => { driverRef.current = null }
   }, [])
 
   const maxHp1 = c1.stats.hp, maxHp2 = c2.stats.hp
@@ -1812,7 +1852,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       )}
 
       <div className={styles.topbar}>
-        <button className={styles.backBtn} onClick={() => { cancelAnimationFrame(rafRef.current); onGoList() }}>← Danh sách</button>
+        <button className={styles.backBtn} onClick={onGoList}>← Danh sách</button>
         <div className={styles.title}>⚔️ Đấu trường</div>
       </div>
 
@@ -1849,7 +1889,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         </div>
 
         <div className={styles.arenaWrap}>
-          <canvas ref={canvasRef} width={W} height={H} className={styles.canvas} />
+          <div id="battle-phaser-container" className={styles.phaserContainer} />
         </div>
 
         <div className={styles.panel}>

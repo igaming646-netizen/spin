@@ -26,8 +26,9 @@
 }
 .stat span:last-child { font-weight: 600; color: var(--text); }
 
-.arenaWrap { flex: 1; }
-.canvas { width: 100%; border-radius: 14px; border: 2px solid #34495e; display: block; }
+.arenaWrap { flex: 1; min-width: 0; }
+.phaserContainer { width: 100%; aspect-ratio: 900 / 380; overflow: hidden; border-radius: 14px; border: 2px solid #34495e; background: #0d1117; }
+.phaserContainer canvas { width: 100% !important; height: 100% !important; display: block; }
 
 .liveLog {
   background: var(--surface); border-radius: 12px; padding: 10px 14px;
