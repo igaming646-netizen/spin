@@ -103,7 +103,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         this.fighter2 = this.createFighter(W - 60, H / 2, c2, 'fighter-2-avatar')
         this.fighter1.setDepth(10)
         this.fighter2.setDepth(10)
-        this.hitEffects = this.add.group()
       }
 
       syncFighter(fighter, x, y, hp, maxHp, color) {
@@ -130,7 +129,6 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
             .setStrokeStyle(2, 0xf39c12, 1).setDepth(8)
           this.tweens.add({
             targets: ring, radius: 34, alpha: 0, duration: 420, ease: 'Cubic.Out',
-            onUpdate: () => ring.setScale(1 + this.tweens.getTweensOf(ring)[0]?.progress * 0.8 || 1),
             onComplete: () => ring.destroy()
           })
         }
