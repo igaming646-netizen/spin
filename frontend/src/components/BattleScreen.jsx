@@ -267,6 +267,11 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         if (!st) return
         this.syncFighter(this.fighter1, st.x1, st.y1, st.hp1, c1.stats.hp, c1.color)
         this.syncFighter(this.fighter2, st.x2, st.y2, st.hp2, c2.stats.hp, c2.color)
+        const latestHit = (st.hits || []).reduce((latest, hit) => Math.max(latest, hit.t || 0), 0)
+        if (latestHit > (this.lastImpactAt || 0)) {
+          this.lastImpactAt = latestHit
+          this.cameras.main.shake(90, 0.0025)
+        }
         this.renderNativeEffects(st, Date.now())
       }
     }
