@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react'
+import Phaser from 'phaser'
 import { STAT_ORDER, STAT_LABELS, CLASSES, CLASS_STAT_LABELS, CLASS_STAT_ICONS, CLASS_STAT_RANGES, DEFAULT_CRIT_DAMAGE, SKILLS, EQUIPMENT, uid } from '../utils/constants'
 import { api } from '../utils/api'
 import styles from './BattleScreen.module.css'
@@ -56,6 +57,43 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
   }), [c2Raw, equipEff2])
 
   const canvasRef = useRef(null)
+  const phaserRef = useRef(null)
+  const textureRef = useRef(null)
+
+  useEffect(() => {
+    class BattleArenaScene extends Phaser.Scene {
+      constructor() {
+        super('BattleArena')
+      }
+
+      create() {
+        const texture = this.textures.createCanvas('battle-frame', W, H)
+        textureRef.current = texture
+        canvasRef.current = texture.getSourceImage()
+        this.add.image(0, 0, 'battle-frame').setOrigin(0)
+      }
+    }
+
+    const game = new Phaser.Game({
+      type: Phaser.AUTO,
+      width: W,
+      height: H,
+      parent: 'battle-phaser-container',
+      transparent: false,
+      backgroundColor: '#0d1117',
+      scene: BattleArenaScene,
+      render: { antialias: true, pixelArt: false },
+      banner: false,
+    })
+    phaserRef.current = game
+
+    return () => {
+      canvasRef.current = null
+      textureRef.current = null
+      phaserRef.current = null
+      game.destroy(true)
+    }
+  }, [])
   const stateRef = useRef(null)
   const rafRef = useRef(null)
   const imgCache = useRef({})
@@ -970,6 +1008,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       if (!canvas) return
       const ctx = canvas.getContext('2d')
       const st = stateRef.current
+      if (!ctx || !st) return
       ctx.clearRect(0, 0, W, H)
 
       ctx.fillStyle = '#0d1117'
@@ -1724,6 +1763,8 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       drawShield(st.x1, st.y1, st.hp1, st.hasShield1)
       drawShield(st.x2, st.y2, st.hp2, st.hasShield2)
 
+      textureRef.current?.refresh()
+
       // Shield glow (vừa nhận khiên)
       st.shieldGlows = (st.shieldGlows || []).filter(g => now - g.t < 600)
       st.shieldGlows.forEach(g => {
@@ -1849,7 +1890,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         </div>
 
         <div className={styles.arenaWrap}>
-          <canvas ref={canvasRef} width={W} height={H} className={styles.canvas} />
+          <div id="battle-phaser-container" className={styles.phaserContainer} />
         </div>
 
         <div className={styles.panel}>
