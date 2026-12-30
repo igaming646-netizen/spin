@@ -103,6 +103,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         this.fighter2 = this.createFighter(W - 60, H / 2, c2, 'fighter-2-avatar')
         this.fighter1.setDepth(10)
         this.fighter2.setDepth(10)
+        this.effectLayer = this.add.graphics().setDepth(8)
       }
 
       syncFighter(fighter, x, y, hp, maxHp, color) {
@@ -115,23 +116,78 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
         if (fighter.avatarMask) fighter.avatarMask.setPosition(x - R, y - R)
       }
 
+      renderNativeEffects(st, now) {
+        const g = this.effectLayer
+        g.clear()
+
+        st.hits = (st.hits || []).filter(h => now - h.t < 500)
+        st.hits.forEach(h => {
+          const alpha = 1 - (now - h.t) / 500
+          g.fillStyle(0xffc800, alpha * 0.25).fillCircle(h.x, h.y, 28)
+          g.lineStyle(2, 0xf39c12, alpha).strokeCircle(h.x, h.y, 28)
+        })
+
+        st.magicHits = (st.magicHits || []).filter(h => now - h.t < 700)
+        st.magicHits.forEach(h => {
+          const progress = (now - h.t) / 700
+          const alpha = 1 - progress
+          g.lineStyle(3, 0xbe78ff, alpha * 0.8).strokeCircle(h.x, h.y, 20 + progress * 30)
+          g.fillStyle(0x9b59b6, alpha * 0.35).fillCircle(h.x, h.y, 34)
+          g.lineStyle(2, 0xc896ff, alpha).strokeCircle(h.x, h.y, 34)
+          for (let i = 0; i < 6; i++) {
+            const angle = (i / 6) * Math.PI * 2 + progress * 2
+            g.fillStyle(0xdcb4ff, alpha).fillCircle(
+              h.x + Math.cos(angle) * (14 + progress * 22),
+              h.y + Math.sin(angle) * (14 + progress * 22),
+              Math.max(0.5, 3 * (1 - progress))
+            )
+          }
+        })
+
+        const arrowFlight = 280
+        st.arrowHits = (st.arrowHits || []).filter(h => now - h.t < arrowFlight && now >= h.t)
+        st.arrowHits.forEach(h => {
+          const progress = (now - h.t) / arrowFlight
+          const x = h.fromX + (h.toX - h.fromX) * progress
+          const y = h.fromY + (h.toY - h.fromY) * progress
+          const angle = Math.atan2(h.toY - h.fromY, h.toX - h.fromX)
+          const color = h.isCrit ? 0xffd700 : Phaser.Display.Color.HexStringToColor(h.color || '#ffffff').color
+          const length = 10
+          const tipX = x + Math.cos(angle) * 8
+          const tipY = y + Math.sin(angle) * 8
+          g.lineStyle(h.isCrit ? 3.5 : 2.5, color, 1)
+          g.lineBetween(x - Math.cos(angle) * length, y - Math.sin(angle) * length, tipX, tipY)
+          g.lineBetween(tipX, tipY, tipX - Math.cos(angle - 0.55) * 6, tipY - Math.sin(angle - 0.55) * 6)
+          g.lineBetween(tipX, tipY, tipX - Math.cos(angle + 0.55) * 6, tipY - Math.sin(angle + 0.55) * 6)
+        })
+
+        st.critHits = (st.critHits || []).filter(h => now - h.t < 450)
+        st.critHits.forEach(h => {
+          const progress = now - h.t
+          const alpha = 1 - progress / 450
+          const scale = h.big ? 1.6 : 1
+          const rays = h.big ? 8 : 5
+          g.lineStyle(h.big ? 3 : 2, 0xffd700, alpha)
+          for (let i = 0; i < rays; i++) {
+            const angle = (i / rays) * Math.PI * 2
+            const inner = 6 * scale
+            const outer = (18 + progress / 8) * scale
+            g.lineBetween(
+              h.x + Math.cos(angle) * inner, h.y + Math.sin(angle) * inner,
+              h.x + Math.cos(angle) * outer, h.y + Math.sin(angle) * outer
+            )
+          }
+          g.lineStyle(2, 0xffd700, alpha * 0.9).strokeCircle(h.x, h.y, (10 + progress / 20) * scale)
+        })
+      }
+
       update() {
         driverRef.current?.()
         const st = stateRef.current
         if (!st) return
         this.syncFighter(this.fighter1, st.x1, st.y1, st.hp1, c1.stats.hp, c1.color)
         this.syncFighter(this.fighter2, st.x2, st.y2, st.hp2, c2.stats.hp, c2.color)
-
-        const collision = st.hits?.[0]
-        if (collision && collision.t !== this.lastCollision) {
-          this.lastCollision = collision.t
-          const ring = this.add.circle(collision.x, collision.y, 12, 0xffc800, 0.35)
-            .setStrokeStyle(2, 0xf39c12, 1).setDepth(8)
-          this.tweens.add({
-            targets: ring, radius: 34, alpha: 0, duration: 420, ease: 'Cubic.Out',
-            onComplete: () => ring.destroy()
-          })
-        }
+        this.renderNativeEffects(st, Date.now())
       }
     }
 
@@ -1077,87 +1133,7 @@ export default function BattleScreen({ c1: c1Raw, c2: c2Raw, onGoList, onGoHome 
       ctx.setLineDash([])
 
       const now = Date.now()
-      // Collision flash
-      st.hits = st.hits.filter(h => now - h.t < 500)
-      st.hits.forEach(h => {
-        const alpha = 1 - (now - h.t) / 500
-        ctx.beginPath(); ctx.arc(h.x, h.y, 28, 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(255,200,0,${alpha * 0.35})`; ctx.fill()
-        ctx.strokeStyle = `rgba(243,156,18,${alpha})`; ctx.lineWidth = 2; ctx.stroke()
-      })
-      // Magic flash (Caster) — nổi bật hơn: double ring + rays
-      st.magicHits = (st.magicHits || []).filter(h => now - h.t < 700)
-      st.magicHits.forEach(h => {
-        const alpha = 1 - (now - h.t) / 700
-        const pulse = (now - h.t) / 700
-        // Outer expanding ring
-        ctx.beginPath(); ctx.arc(h.x, h.y, 20 + pulse * 30, 0, Math.PI * 2)
-        ctx.strokeStyle = `rgba(190,120,255,${alpha * 0.8})`; ctx.lineWidth = 3; ctx.stroke()
-        // Inner core flash
-        ctx.beginPath(); ctx.arc(h.x, h.y, 34, 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(155,89,182,${alpha * 0.5})`; ctx.fill()
-        ctx.strokeStyle = `rgba(200,150,255,${alpha})`; ctx.lineWidth = 2.5; ctx.stroke()
-        // Radiating rays
-        for (let i = 0; i < 6; i++) {
-          const ang = (i / 6) * Math.PI * 2 + pulse * 2
-          const rx = h.x + Math.cos(ang) * (14 + pulse * 22)
-          const ry = h.y + Math.sin(ang) * (14 + pulse * 22)
-          ctx.beginPath(); ctx.arc(rx, ry, 3 * (1 - pulse), 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(220,180,255,${alpha})`; ctx.fill()
-        }
-      })
-      // Arrow trails (mũi tên bay từ archer sang địch)
-      const ARROW_FLIGHT = 280
-      st.arrowHits = (st.arrowHits || []).filter(h => now - h.t < ARROW_FLIGHT && now >= h.t)
-      st.arrowHits.forEach(h => {
-        const progress = (now - h.t) / ARROW_FLIGHT
-        const ax = h.fromX + (h.toX - h.fromX) * progress
-        const ay = h.fromY + (h.toY - h.fromY) * progress
-        const angle = Math.atan2(h.toY - h.fromY, h.toX - h.fromX)
-        ctx.save()
-        ctx.translate(ax, ay)
-        ctx.rotate(angle)
-        if (h.isCrit) {
-          ctx.shadowColor = '#ffd700'
-          ctx.shadowBlur = 8
-        }
-        ctx.strokeStyle = h.isCrit ? '#ffd700' : h.color
-        ctx.lineWidth = h.isCrit ? 3.5 : 2.5
-        ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(8, 0); ctx.stroke()
-        ctx.beginPath()
-        ctx.moveTo(8, 0); ctx.lineTo(3, -3); ctx.lineTo(3, 3); ctx.closePath()
-        ctx.fillStyle = h.isCrit ? '#ffd700' : h.color; ctx.fill()
-        ctx.restore()
-      })
-
-      // Crit burst (đặc biệt nổi bật cho Assassin)
-      st.critHits = (st.critHits || []).filter(h => now - h.t < 450)
-      st.critHits.forEach(h => {
-        const alpha = 1 - (now - h.t) / 450
-        const scale = h.big ? 1.6 : 1
-        // Star burst rays
-        const rays = h.big ? 8 : 5
-        for (let i = 0; i < rays; i++) {
-          const ang = (i / rays) * Math.PI * 2
-          const len = (18 + (now - h.t) / 8) * scale
-          ctx.save()
-          ctx.translate(h.x, h.y)
-          ctx.rotate(ang)
-          ctx.strokeStyle = `rgba(255,215,0,${alpha})`
-          ctx.lineWidth = h.big ? 3 : 2
-          ctx.beginPath(); ctx.moveTo(6 * scale, 0); ctx.lineTo(len, 0); ctx.stroke()
-          ctx.restore()
-        }
-        ctx.beginPath(); ctx.arc(h.x, h.y, (10 + (now - h.t) / 20) * scale, 0, Math.PI * 2)
-        ctx.strokeStyle = `rgba(255,215,0,${alpha * 0.9})`; ctx.lineWidth = 2; ctx.stroke()
-        if (h.big) {
-          ctx.font = 'bold 13px sans-serif'
-          ctx.fillStyle = `rgba(255,215,0,${alpha})`
-          ctx.textAlign = 'center'
-          ctx.fillText('CRIT!', h.x, h.y - 32 - (now - h.t) / 12)
-        }
-      })
-
+      // Collision, magic, projectile and critical-hit visuals are rendered by Phaser.
       // Heal glow (Tanker) — hào quang xanh lá quanh nhân vật
       st.healGlows = (st.healGlows || []).filter(h => now - h.t < 700)
       st.healGlows.forEach(h => {
